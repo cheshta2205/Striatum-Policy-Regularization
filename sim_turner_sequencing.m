@@ -1,4 +1,4 @@
-% sim_turner_final_v3.m
+% sim_turner_sequencing.m
 % cheshta bhatia, may 1 2026
 %
 % Turner et al. (2022) 5-step heterogeneous nose-poke task -- final version
@@ -23,7 +23,7 @@
 % Action: a in {1,2,3,4,5} (poke holes 1/2/3/4/5).
 % pi0:    [5 x 5] indexed by previous action a_{t-1}.
 
-function sim_turner_final_v3(mode)
+function sim_turner_sequencing(mode)
 
 addpath(genpath('helper_functions'));
 if nargin < 1; mode = 'main'; end
@@ -101,10 +101,8 @@ for g = 1:n_groups
         end
         p1_attempts_per_trial(g, animal) = total_attempts_last_sess / p1_trials;
 
-        % Sham end-of-Phase-1 Q and pi0 for the heatmap figure
-        if strcmp(lesion, 'no_lesion') && animal == 1
-            Q_sham_p1 = Q; pi0_sham_p1 = pi0;
-        end
+        % (heatmap Phase-3 entry -- see capture after the
+        %  pi0 0.70-chain init below;)
 
         
         if animal == 1
@@ -140,7 +138,7 @@ for g = 1:n_groups
             fprintf('  [DIAG] %s end-of-P2: pi0(2,:)=[%.3f %.3f %.3f %.3f %.3f] pi0(3,:)=[%.3f %.3f %.3f %.3f %.3f] pi0(4,:)=[%.3f %.3f %.3f %.3f %.3f]\n', lesion, pi0(2,:), pi0(3,:), pi0(4,:));
         end
 
-        % pi0 chain hardcoding at start of Phase 3 
+        % pi0 chain hardcoding at start of Phase 3
         % Models motor-habit consolidation across prev stages (following
         % Lucy's sim for Mizes)
         c_chain  = 0.7;
@@ -151,6 +149,13 @@ for g = 1:n_groups
             pi0_init(chain_pairs(cp,1), chain_pairs(cp,2)) = c_chain;
         end
         pi0 = pi0_init;
+
+        % Heatmap snapshot: sham Q & pi0 ENTERING Phase 3 -- the partially
+        % consolidated 0.70 cache that actually drives the uncued test
+        % (previously captured at end-of-Phase-1, where pi0 had saturated to 1.0).
+        if strcmp(lesion, 'no_lesion') && animal == 1
+            Q_sham_p1 = Q; pi0_sham_p1 = pi0;
+        end
 
         % PHASE 3 (uncued punished: error -> abort, only perfect 5 step gets reward)
         per_sess_correct   = zeros(p3_sessions, 1);
