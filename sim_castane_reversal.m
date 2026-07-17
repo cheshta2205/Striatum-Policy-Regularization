@@ -45,12 +45,8 @@ max_between_rev_ret = 1;      % between-reversals retention: paper specifies 1 s
 r_correct         = 1;
 n_reversals       = 3;
 
-% classification (Castañé methods) - 
-%   >=44 errors (press prev correct lever) -> perseverative
-%   27-43 errors     -> learning
-%   <=26        -> accurate
-persev_rate = 44 / 70; %same as castane paper 
-learn_lo    = 27 / 70;
+% classification (Castañé et al. 2010)
+persev_rate = 44 / 70;  % same as Castañé paper
 
 lesion_groups = {'no_lesion', 'DLS', 'DMS'};
 group_labels  = {'Sham', 'DLS lesion', 'DMS lesion'};
@@ -75,7 +71,7 @@ for animal = 1:n_animals
     [~, ~, ~, ~, Q0, pi0_0, beta0, prev_a0, ~] = run_to_criterion( ...
         agent_sham, Q0, pi0_0, beta0, prev_a0, correct_lever, ...
         n_train_sess, n_trials_per_sess, block_size, criterion_hits, ...
-        r_correct, persev_rate, learn_lo);
+        r_correct, persev_rate);
 
     % lesion group 
     for g = 1:n_groups
@@ -94,7 +90,7 @@ for animal = 1:n_animals
         [~, ~, ~, ~, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
             agent, Q, pi0, beta, prev_a, correct_lever, max_ret_sess, ...
             n_trials_per_sess, block_size, criterion_hits, r_correct, ...
-            persev_rate, learn_lo);
+            persev_rate);
 
         % Slow pi0 after initial training -- once formed, consolidated behav update slowly
         agent.lrate_pi0 = agent.lrate_pi0/10;
@@ -107,7 +103,7 @@ for animal = 1:n_animals
             [trials, errors, persev, learn, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
                 agent, Q, pi0, beta, prev_a, rev_correct, max_rev_sess, ...
                 n_trials_per_sess, block_size, criterion_hits, r_correct, ...
-                persev_rate, learn_lo);
+                persev_rate);
             all_trials(g, rev, animal) = trials;
             all_errors(g, rev, animal) = errors;
             all_persev(g, rev, animal) = persev;
@@ -117,7 +113,7 @@ for animal = 1:n_animals
             [rt, re, ~, ~, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
                 agent, Q, pi0, beta, prev_a, rev_correct, max_between_rev_ret, ...
                 n_trials_per_sess, block_size, criterion_hits, r_correct, ...
-                persev_rate, learn_lo);
+                persev_rate);
             ret_trials(g, rev, animal) = rt;
             ret_errors(g, rev, animal) = re;
         end
@@ -339,7 +335,7 @@ end
 function [trials_to_crit, errors_to_crit, persev_errors, learn_errors, ...
           Q_out, pi0_out, beta_out, prev_a_out, n_sess_used] = run_to_criterion( ...
           agent, Q_in, pi0_in, beta_in, prev_a_in, correct_lever, max_sess, ...
-          n_trials, block_size, criterion_hits, r_correct, persev_rate, learn_lo)
+          n_trials, block_size, criterion_hits, r_correct, persev_rate)
 
 Q      = Q_in;
 pi0    = pi0_in;
@@ -405,11 +401,10 @@ for sess = 1:max_sess
    
     if sess_trials > 0
         ol_rate  = sess_old_lever / sess_trials;
-        err_rate = sess_errors    / sess_trials;
         if ol_rate >= persev_rate
             persev_errors = persev_errors + sess_old_lever;
-        elseif err_rate >= learn_lo
-            learn_errors = learn_errors + sess_errors;
+        else
+            learn_errors = learn_errors + sess_errors;   % non-perseverative = learning
         end
     end
 
@@ -539,7 +534,6 @@ P.max_between_rev_ret  = 1;
 P.r_correct           = 1;
 P.n_reversals         = 3;
 P.persev_rate         = 44 / 70;
-P.learn_lo            = 27 / 70;
 
 lesion_groups = {'DLS', 'DMS', 'no_lesion'};
 group_labels  = {'DLS', 'DMS', 'Sham'};
@@ -597,7 +591,6 @@ P.max_between_rev_ret  = 1;
 P.r_correct           = 1;
 P.n_reversals         = 3;
 P.persev_rate         = 44 / 70;
-P.learn_lo            = 27 / 70;
 
 % Sham 
 [persev_sham, sem_sham] = castane_group_persev('no_lesion', struct(), P);
@@ -695,7 +688,7 @@ for animal = 1:P.n_animals
     [~, ~, ~, ~, Q0, pi0_0, beta0, prev_a0, ~] = run_to_criterion( ...
         agent_sham, Q0, pi0_0, beta0, prev_a0, correct_lever, ...
         P.n_train_sess, P.n_trials_per_sess, P.block_size, P.criterion_hits, ...
-        P.r_correct, P.persev_rate, P.learn_lo);
+        P.r_correct, P.persev_rate);
 
     % Surgery:lesion 
     Q = Q0; pi0 = pi0_0; beta = beta0; prev_a = prev_a0;
@@ -706,7 +699,7 @@ for animal = 1:P.n_animals
     [~, ~, ~, ~, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
         agent, Q, pi0, beta, prev_a, correct_lever, P.max_ret_sess, ...
         P.n_trials_per_sess, P.block_size, P.criterion_hits, P.r_correct, ...
-        P.persev_rate, P.learn_lo);
+        P.persev_rate);
 
     % Slow pi0 once behaviour is consolidated - consolidated behav slow to
     % change 
@@ -720,13 +713,13 @@ for animal = 1:P.n_animals
         [~, ~, persev_r, ~, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
             agent, Q, pi0, beta, prev_a, rev_correct, P.max_rev_sess, ...
             P.n_trials_per_sess, P.block_size, P.criterion_hits, P.r_correct, ...
-            P.persev_rate, P.learn_lo);
+            P.persev_rate);
         persev_revs(rev) = persev_r;
         % between-reversal retention 
         [~, ~, ~, ~, Q, pi0, beta, prev_a, ~] = run_to_criterion( ...
             agent, Q, pi0, beta, prev_a, rev_correct, P.max_between_rev_ret, ...
             P.n_trials_per_sess, P.block_size, P.criterion_hits, P.r_correct, ...
-            P.persev_rate, P.learn_lo);
+            P.persev_rate);
     end
     persev_per_animal(animal) = mean(persev_revs);
 end
