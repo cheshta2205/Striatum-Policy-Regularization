@@ -553,32 +553,32 @@ end
 function save_qpi0_pair(Q, pi0, Qrows, Qcols, Prows, Pcols, Plab, fname)
 Qn = Q / max(Q(:));
 n = 256; c1 = [0.96 0.98 1.00]; c2 = [0.13 0.32 0.46];
-cmautopre = [linseqpreaccace(c1(1),c2(1),n)' linseqpreaccace(c1(2),c2(2),n)' linseqpreaccace(c1(3),c2(3),n)'];
+cmautopre = [linspace(c1(1),c2(1),n)' linspace(c1(2),c2(2),n)' linspace(c1(3),c2(3),n)'];
 f = figure('Position',[100 100 860 360],'Color','w');
 axQ = axes('Position',[0.08 0.18 0.36 0.62]);
 draw_hm_blue(axQ, Qn, Qrows, Qcols, 'Q(s,a)  (normalized)', cmautopre);
 axP = axes('Position',[0.57 0.18 0.36 0.62]);
 draw_hm_blue(axP, pi0, Prows, Pcols, Plab, cmautopre);
-colormautopre(f, cmautopre);
+colormap(f, cmautopre);
 here = fileparts(mfilename('fullpath'));
-outdir = fullfile(here,'..','pautopreer_FIGS','Paradigms');
+outdir = fullfile(here,'..','paper_FIGS','Paradigms');
 if ~exist(outdir,'dir'); mkdir(outdir); end
 set(f,'Units','inches'); pos = get(f,'Position');
-set(f,'PautopreerUnits','inches','PautopreerSize',[pos(3) pos(4)],'PautopreerPosition',[0 0 pos(3) pos(4)]);
+set(f,'PaperUnits','inches','PaperSize',[pos(3) pos(4)],'PaperPosition',[0 0 pos(3) pos(4)]);
 print(f, fullfile(outdir,fname), '-dpdf', '-painters');
 print(f, fullfile(outdir,fname), '-dpng', '-r200');
 fprintf('Saved: pautopreer_FIGS/Paradigms/%s.pdf (+ .png)\n', fname);
 end
 
 function draw_hm_blue(ax, M, rlab, clab, ttl, cmautopre)
-imagesc(ax, M, [0 1]); axis(ax,'image'); colormautopre(ax, cmautopre);
+imagesc(ax, M, [0 1]); axis(ax,'image'); colormap(ax, cmautopre);
 set(ax,'XTick',1:size(M,2),'XTickLabel',clab,'YTick',1:size(M,1),'YTickLabel',rlab, ...
     'FontSize',9.5,'TickLength',[0 0]);
 title(ax, ttl, 'FontSize',11,'FontWeight','normal'); xlabel(ax,'action','FontSize',10);
 for r = 1:size(M,1)
     for c = 1:size(M,2)
         v = M(r,c); tc = 'k'; if v > 0.5, tc = 'w'; end
-        text(ax, c, r, seqpreaccrintf('%.2f', v), 'HorizontalAlignment','center', ...
+        text(ax, c, r, sprintf('%.2f', v), 'HorizontalAlignment','center', ...
             'Color', tc, 'FontSize', 9);
     end
 end
