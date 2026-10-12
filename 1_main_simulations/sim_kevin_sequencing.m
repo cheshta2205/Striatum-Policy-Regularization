@@ -1,4 +1,11 @@
-% sim_kevin_final.m
+% sim_kevin_sequencing.m -- cued vs. automatic sequence execution (Mizes et al., 2023), Fig. 5;
+% bars are mean +/- SEM.
+% Modes (n = 25 agents per group, rng(2205)):
+%   'main'          main simulation and figure; saves per-agent results res_*.mat
+%   'sweep'         lesion-parameter robustness sweep (Fig. S1), rng reset at each sweep point
+%   'vanilla'       side-by-side check vs vanilla RL
+%   'main_vanilla'  main protocol with the default policy removed in every group (Fig. S2);
+%                   outputs (incl. res_*.mat) go to vanilla_run/
 % cheshta bhatia, may 1 2026 - built on top of Lucy's actor_critic_sim_auto
 % script. 
 %
@@ -25,11 +32,21 @@
 % Action: a in {1,2,3} (press L/C/R).
 % mu:     [3 x 3] row index h in {a_prev=1, a_prev=2, a_prev=3}.
 
-function sim_kevin_final(mode)
+function sim_kevin_sequencing(mode)
 
-addpath(genpath('helper_functions'));
+addpath(genpath(fullfile(fileparts(mfilename('fullpath')), 'helper_functions')));
+if ~exist('figures_supp', 'dir'); mkdir('figures_supp'); end
 if nargin < 1; mode = 'main'; end
 rng(2205);
+
+% Fig. S2: whole main protocol with the default policy removed in every group
+% (tau = 0, vanilla soft-Q). Run with: sim_kevin_sequencing('main_vanilla')
+if strcmp(mode, 'main_vanilla')
+    if ~exist('vanilla_run', 'dir'); mkdir('vanilla_run'); end
+    here = pwd; cd('vanilla_run'); setappdata(0, 'NO_PI0', true);
+    cleanup = onCleanup(@() restore_after_vanilla(here));
+    mode = 'main';
+end
 
 % Robustness sweep over the chosen lesion magnitudes (tau, alpha_Q).
 % Run with: sim_kevin_sequencing('sweep') %for supplementary fig
@@ -45,7 +62,7 @@ if strcmp(mode, 'vanilla')
     return;
 end
 
-n_animals     = 10;
+n_animals     = 25;   % N25 (was 10)
 lesion_groups = {'DLS', 'DMS'};
 group_labels  = {'DLS lesion', 'DMS lesion'};
 nG = numel(lesion_groups);
@@ -92,34 +109,40 @@ end
 % plot-  Reward-delivery accuracy for both branches
 % (fraction of trials where the full 3 press sequence was correct => reward delivered)
 
+save('figures_devaluation/kevin_final_reward_data.mat', 'cue_pre', 'cue_post', 'seq_pre', 'seq_post', 'group_labels');
+for g = 1:nG
+    fprintf('%s mean: CUE pre=%.3f post=%.3f | AUTO pre=%.3f post=%.3f\n', group_labels{g}, ...
+        mean(cue_pre(g,:)), mean(cue_post(g,:)), mean(seq_pre(g,:)), mean(seq_post(g,:)));
+end
+
+% bars = mean across agents, error bars = s.e.m. (as in Yin/Castane/Turner figs)
 figure('Position', [80 80 900 400]);
 for g = 1:nG
     subplot(1, nG, g); hold on;
-    bdata = [median(cue_pre(g,:)),  median(cue_post(g,:));  ...
-             median(seq_pre(g,:)),  median(seq_post(g,:))];
-   
-    neg = [bdata(1,1)-quantile(cue_pre(g,:),0.25),  bdata(1,2)-quantile(cue_post(g,:),0.25); ...
-           bdata(2,1)-quantile(seq_pre(g,:),0.25),  bdata(2,2)-quantile(seq_post(g,:),0.25)];
-    pos = [quantile(cue_pre(g,:),0.75)-bdata(1,1),  quantile(cue_post(g,:),0.75)-bdata(1,2); ...
-           quantile(seq_pre(g,:),0.75)-bdata(2,1),  quantile(seq_post(g,:),0.75)-bdata(2,2)];
+    bdata = [mean(cue_pre(g,:)),  mean(cue_post(g,:));  ...
+             mean(seq_pre(g,:)),  mean(seq_post(g,:))];
+    sem = @(x) std(x) / sqrt(numel(x));
+    edata = [sem(cue_pre(g,:)),  sem(cue_post(g,:));  ...
+             sem(seq_pre(g,:)),  sem(seq_post(g,:))];
     b = bar(bdata, 'grouped');
     b(1).FaceColor = [0.3 0.3 0.3];    b(1).EdgeColor = 'k';
     b(2).FaceColor = [0.85 0.85 0.85]; b(2).EdgeColor = 'k';
     for i = 1:2
-        errorbar(b(i).XEndPoints, bdata(:,i), neg(:,i), pos(:,i), 'k.', 'LineWidth', 1.2);
+        errorbar(b(i).XEndPoints, bdata(:,i), edata(:,i), 'k.', 'LineWidth', 1.2);
     end
     set(gca, 'XTick', 1:2, 'XTickLabel', {'CUE (Branch A)', 'AUTO (Branch B)'}, 'FontSize', 11);
     ylabel('Fraction of rewarded trials', 'FontSize', 11);
     title(group_labels{g}, 'FontSize', 12);
-    if g == 1; legend({'Pre','Post'}, 'Location','southwest'); end
+    if g == 1; legend(b, {'Pre','Post'}, 'Location','southwest'); end
     ylim([0 1]);
 end
 sgtitle('Branched piano sim: Pre vs Post -- Reward-delivery accuracy', 'FontSize', 13);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_kevin_final_reward.png');
+saveas(gcf, 'figures_devaluation/fig_kevin_final_reward_mean.png'); print(gcf, 'figures_devaluation/fig_kevin_final_reward_mean.svg', '-dsvg', '-painters');   % SVG export
 
+save(fullfile(pwd,'res_mizes.mat'),'cue_pre','cue_post','seq_pre','seq_post','group_labels');   % per-agent results (Figs. S2, S7)
 % Q and default-policy (mu/pi0) heatmaps) 
-save_qpi0_kevin(Q_auto, mu_auto);
+save_qpi0_kevin(Q_auto, mu_auto);   % N25: heatmaps re-enabled (saved inside this folder)
 end
 
 
@@ -129,15 +152,15 @@ if nargin < 2; ov = struct(); end
 agent.gamma    = 0.9;
 agent.beta_max = 10;
 agent.beta0    = 0.5;
-agent.lrate_Q  = 0.005;
+agent.lrate_Q  = 0.05;    % NEWPARAMS (was 0.005)
 agent.lrate_mu = 0.005;
-agent.k          = 0.001;       % beta grows in cued
+agent.k          = 0.003;       % FINAL (paper 0.001) beta grows in cued
 agent.k_uncued   = -0.01;       % beta decays in uncued 
 agent.beta_floor = 0.05;
 agent.lambda   = 1.0 + 0.05 * randn();
 agent.lesion   = 'no_lesion';
 % vanilla RL
-if isfield(ov, 'vanilla') && ov.vanilla; agent.lambda = 0; end
+if (isfield(ov, 'vanilla') && ov.vanilla) || no_pi0(); agent.lambda = 0; end
 
 % Initial state
 Q    = zeros(3, 3);
@@ -210,8 +233,8 @@ if nargin < 3; ov = struct(); end
 agent.lesion = lesion;
 lambda_sd = 0.05;
 if strcmp(lesion, 'DMS')
-    agent.lrate_Q = 0.001;
-    agent.lambda  = 1.05 + lambda_sd * randn();
+    agent.lrate_Q = 0.025;   % NEWPARAMS DMS (was 0.001)
+    agent.lambda  = 1.05 + lambda_sd * randn();   % TAU105: DMS tau kept at paper value 1.05
 elseif strcmp(lesion, 'DLS')
     agent.lambda  = max(0.0 + 0.05 * randn(), 0);
 end
@@ -221,10 +244,10 @@ if isfield(ov, 'tau_mean')
     agent.lambda = max(ov.tau_mean + lambda_sd * randn(), 0);
 end
 if isfield(ov, 'alpha_div')
-    agent.lrate_Q = 0.005 / ov.alpha_div;
+    agent.lrate_Q = 0.05 / ov.alpha_div;   % NEWPARAMS base (was 0.005)
 end
 % vanilla RL: force lambda = 0 (no pi0)
-if isfield(ov, 'vanilla') && ov.vanilla
+if (isfield(ov, 'vanilla') && ov.vanilla) || no_pi0()
     agent.lambda = 0;
 end
 end
@@ -234,7 +257,7 @@ end
 % Vanilla RL = tau=0 limit (no pi0), throughout training and readout.
 
 function run_kevin_compare()
-P.n_animals = 10;
+P.n_animals = 25;   % N25SUPP
 
 lesion_groups = {'DLS', 'DMS'};
 group_labels  = {'DLS', 'DMS'};
@@ -271,19 +294,20 @@ for v = 1:2
 end
 sgtitle('Cued vs automatic: policy-regularization vs vanilla RL', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_kevin_vanilla_compare.png');
+CMP = struct('cue', cue, 'scue', scue, 'aut', aut, 'saut', saut); CMP.labels = group_labels; save('figures_supp/cmp_kevin.mat', 'CMP');   % N25SUPP
+saveas(gcf, 'figures_supp/fig_kevin_vanilla_compare.png'); print(gcf, 'figures_supp/fig_kevin_vanilla_compare.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_kevin_vanilla_compare.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_kevin_vanilla_compare.pdf', '-dpdf', '-painters');
+print(gcf, 'figures_supp/fig_kevin_vanilla_compare.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_kevin_vanilla_compare.pdf\n');
 end
 
 % ROBUSTNESS SWEEP over the chosen lesion magnitudes (tau, alpha_Q).
 
 function run_kevin_sweep()
-P.n_animals = 10;
+P.n_animals = 25;   % N25SUPP
 
 % (1) DMS tau sweep (chosen 1.05)
 dms_taus = [1.0 1.05 1.1 1.2 1.35 1.5];
@@ -298,7 +322,7 @@ dms_divs = [1 2 3 5 10];
 [cue_da, scue_da, aut_da, saut_da] = deal(zeros(size(dms_divs)));
 for i = 1:numel(dms_divs)
     [cue_da(i), scue_da(i), aut_da(i), saut_da(i)] = kevin_group_postacc('DMS', struct('alpha_div', dms_divs(i)), P);
-    fprintf('[SWEEP DMS  alpha=0.005/%d] CUE=%.2f+/-%.2f AUTO=%.2f+/-%.2f\n', dms_divs(i), cue_da(i), scue_da(i), aut_da(i), saut_da(i));
+    fprintf('[SWEEP DMS  alpha=0.05/%d] CUE=%.2f+/-%.2f AUTO=%.2f+/-%.2f\n', dms_divs(i), cue_da(i), scue_da(i), aut_da(i), saut_da(i));
 end
 
 % (3) DLS tau sweep (chosen 0)
@@ -318,7 +342,7 @@ figure('Position', [80 80 1150 360]);
 subplot(1,3,1); hold on;
 errorbar(dms_taus, cue_dt, scue_dt, '-o', 'Color', cCUE, 'MarkerFaceColor', cCUE, 'LineWidth', 1.8, 'CapSize', 6);
 errorbar(dms_taus, aut_dt, saut_dt, '-s', 'Color', cAUT, 'MarkerFaceColor', cAUT, 'LineWidth', 1.8, 'CapSize', 6);
-xline(1.05, ':', 'chosen');
+xline(1.05, ':', 'chosen');   % TAU105
 xlabel('DMS \tau', 'FontSize', fontsize_label);
 ylabel('Post-lesion sequence accuracy', 'FontSize', fontsize_label);
 title('DMS \tau sweep', 'FontSize', fontsize_title); ylim([0 1.05]); box off; set(gca, 'FontSize', fontsize_tick);
@@ -327,8 +351,8 @@ legend({'CUE', 'AUTO'}, 'Location', 'southwest', 'FontSize', 12); legend boxoff;
 subplot(1,3,2); hold on;
 errorbar(dms_divs, cue_da, scue_da, '-o', 'Color', cCUE, 'MarkerFaceColor', cCUE, 'LineWidth', 1.8, 'CapSize', 6);
 errorbar(dms_divs, aut_da, saut_da, '-s', 'Color', cAUT, 'MarkerFaceColor', cAUT, 'LineWidth', 1.8, 'CapSize', 6);
-xline(5, ':', 'chosen');
-xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.005 / div)', 'FontSize', fontsize_label);
+xline(2, ':', 'chosen');   % NEWPARAMS
+xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.05 / div)', 'FontSize', fontsize_label);
 ylabel('Post-lesion sequence accuracy', 'FontSize', fontsize_label);
 title('DMS \alpha_Q sweep', 'FontSize', fontsize_title); ylim([0 1.05]); box off; set(gca, 'FontSize', fontsize_tick);
 
@@ -342,12 +366,12 @@ title('DLS \tau sweep', 'FontSize', fontsize_title); ylim([0 1.05]); box off; se
 
 sgtitle('Mizes cued-vs-automatic — robustness of the dissociation to lesion magnitudes', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_kevin_sweep.png');
+saveas(gcf, 'figures_supp/fig_kevin_sweep.png'); print(gcf, 'figures_supp/fig_kevin_sweep.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_kevin_sweep.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_kevin_sweep.pdf', '-dpdf', '-painters');
+print(gcf, 'figures_supp/fig_kevin_sweep.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_kevin_sweep.pdf\n');
 end
 
@@ -355,6 +379,7 @@ end
 % return post-lesion full-sequence
 % accurac for CUE and AUTO tasks.
 function [cue_m, cue_s, aut_m, aut_s] = kevin_group_postacc(lesion, ov, P)
+rng(2205);   % N25SUPP: same random draws at every sweep point / variant
 cue = zeros(1, P.n_animals);
 aut = zeros(1, P.n_animals);
 for a = 1:P.n_animals
@@ -561,12 +586,12 @@ axP = axes('Position',[0.57 0.18 0.36 0.62]);
 draw_hm_blue(axP, pi0, Prows, Pcols, Plab, cmautopre);
 colormap(f, cmautopre);
 here = fileparts(mfilename('fullpath'));
-outdir = fullfile(here,'..','paper_FIGS','Paradigms');
+outdir = fullfile(pwd,'paper_FIGS','Paradigms');   % saved under the folder MATLAB is run from
 if ~exist(outdir,'dir'); mkdir(outdir); end
 set(f,'Units','inches'); pos = get(f,'Position');
 set(f,'PaperUnits','inches','PaperSize',[pos(3) pos(4)],'PaperPosition',[0 0 pos(3) pos(4)]);
 print(f, fullfile(outdir,fname), '-dpdf', '-painters');
-print(f, fullfile(outdir,fname), '-dpng', '-r200');
+print(f, fullfile(outdir,fname), '-dpng', '-r200'); print(f, fullfile(outdir,fname), '-dsvg', '-painters');   % SVG export
 fprintf('Saved: pautopreer_FIGS/Paradigms/%s.pdf (+ .png)\n', fname);
 end
 
@@ -582,4 +607,14 @@ for r = 1:size(M,1)
             'Color', tc, 'FontSize', 9);
     end
 end
+end
+
+% true while running in 'main_vanilla' mode: default policy removed in every run
+function tf = no_pi0()
+tf = isappdata(0, 'NO_PI0') && getappdata(0, 'NO_PI0');
+end
+
+function restore_after_vanilla(here)
+if isappdata(0, 'NO_PI0'); rmappdata(0, 'NO_PI0'); end
+cd(here);
 end

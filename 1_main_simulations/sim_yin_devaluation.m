@@ -1,3 +1,10 @@
+% sim_yin_devaluation.m -- outcome devaluation (Yin et al., 2004), Fig. 2.
+% Modes (n = 25 agents per group, rng(2205)):
+%   'main'          main simulation and figure; saves per-agent results res_*.mat
+%   'sweep'         lesion-parameter robustness sweep (Fig. S1), rng reset at each sweep point
+%   'vanilla'       side-by-side check vs vanilla RL
+%   'main_vanilla'  main protocol with the default policy removed in every group (Fig. S2);
+%                   outputs (incl. res_*.mat) go to vanilla_run/
 % sim_yin_devaluation.m
 % cheshta bhatia, may 1 2026
 
@@ -11,7 +18,7 @@
 % Lesions:
 %   Sham      tau=1, normal lrate_Q
 %   DLS       tau=0  (no pi0 in policy, no compression)
-%   DMS       lrate_Q reduced 5x  (slow value learning) and increased tau
+%   DMS       lrate_Q reduced 2x  (slow value learning) and increased tau
 
 % Motivational state framework (Niv, Joel & Dayan 2006):
 %   m=1 valued (sucrose desirable);  m=2 devalued (LiCl-paired aversive).
@@ -25,9 +32,19 @@
 
 function sim_yin_devaluation(mode)
 
-addpath(genpath('helper_functions'));
+addpath(genpath(fullfile(fileparts(mfilename('fullpath')), 'helper_functions')));
+if ~exist('figures_supp', 'dir'); mkdir('figures_supp'); end
 if nargin < 1; mode = 'main'; end
 rng(2205);
+
+% Fig. S2: whole main protocol with the default policy removed in every group
+% (tau = 0, vanilla soft-Q). Run with: sim_yin_devaluation('main_vanilla')
+if strcmp(mode, 'main_vanilla')
+    if ~exist('vanilla_run', 'dir'); mkdir('vanilla_run'); end
+    here = pwd; cd('vanilla_run'); setappdata(0, 'NO_PI0', true);
+    cleanup = onCleanup(@() restore_after_vanilla(here));
+    mode = 'main';
+end
 
 % Robustness sweep over the chosen lesion magnitudes (tau, alpha_Q).
 % Run with: sim_yin_devaluation('sweep')
@@ -43,7 +60,7 @@ if strcmp(mode, 'vanilla')
 end
 
 
-n_animals      = 10;
+n_animals      = 25;   % N25 (was 10)
 n_train_sess   = 40;
 n_train_trials = 300;
 n_test_trials  = 150;
@@ -123,11 +140,12 @@ legend({'Devalued', 'Valued'}, 'Location', 'northeast', 'FontSize', 10);
 ylim([0 max([mean_val + sem_val; mean_dev + sem_dev]) * 1.3]);
 
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_yin_final.png');
+saveas(gcf, 'figures_devaluation/fig_yin_final.png'); print(gcf, 'figures_devaluation/fig_yin_final.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_yin_final.png\n');
 
+save(fullfile(pwd,'res_yin.mat'),'pct_valued','pct_devalued','press_train','group_labels');   % per-agent results (Figs. S2, S7)
 % Q and pi0 heatmaps (end of training) 
-save_sham_qpi0_heatmaps();
+save_sham_qpi0_heatmaps();   % N25: heatmaps re-enabled (saved inside this folder)
 
 end
 
@@ -253,16 +271,16 @@ agent.lesion    = lesion;
 agent.gamma     = 0.9;
 agent.beta0     = 0.5;
 agent.beta_max  = 10;
-agent.lrate_Q   = 0.005;
+agent.lrate_Q   = 0.05;    % NEWPARAMS (was 0.005)
 agent.lrate_pi0 = 0.005;
-agent.k         = 0.001;
-% tau in Gershman 2020 eq -  weight of cached default polic (DLS contribution).
+agent.k         = 0.003;    % NEWPARAMS  (was 0.001)
+% tau in Gershman 2020 eq -  weight of cached default policy (DLS contribution).
 lambda_sd = 0.05;
 agent.lambda = 1.0 + lambda_sd * randn();
 
 if strcmp(lesion, 'DMS')
-    agent.lrate_Q = 0.001;                    % slow value learning
-    agent.lambda  = 1.05 + lambda_sd * randn();
+    agent.lrate_Q = 0.025;   % NEWPARAMS DMS (was 0.001)
+    agent.lambda  = 1.05 + lambda_sd * randn();   % TAU105: DMS tau kept at paper value 1.05
 elseif strcmp(lesion, 'DLS')
     agent.lambda  = max(0.0 + 0.05 * randn(), 0);
 end
@@ -271,10 +289,10 @@ if isfield(ov, 'tau_mean')
     agent.lambda = max(ov.tau_mean + lambda_sd * randn(), 0);
 end
 if isfield(ov, 'alpha_div')
-    agent.lrate_Q = 0.005 / ov.alpha_div;
+    agent.lrate_Q = 0.05 / ov.alpha_div;   % NEWPARAMS base (was 0.005)
 end
 %  vanilla RL:  (no pi0 in policy - simple Q learning)
-if isfield(ov, 'vanilla') && ov.vanilla
+if (isfield(ov, 'vanilla') && ov.vanilla) || no_pi0()
     agent.lambda = 0;
 end
 end
@@ -282,7 +300,7 @@ end
 % MODEL COMPARISON: policy-regularization model vs vanilla RL.
 
 function run_yin_compare()
-n_animals      = 10;
+n_animals      = 25;   % N25SUPP
 n_train_sess   = 40;
 n_train_trials = 300;
 n_test_trials  = 150;
@@ -302,6 +320,7 @@ for v = 1:numel(variants)
     mean_dev = zeros(nG,1); sem_dev = zeros(nG,1);
     mean_val = zeros(nG,1); sem_val = zeros(nG,1);
     for g = 1:nG
+        rng(2205);   % N25SUPP: same random draws for each group / variant
         pv = zeros(1, n_animals); pd = zeros(1, n_animals);
         for a = 1:n_animals
             ag = make_agent(lesion_groups{g}, ov);
@@ -319,6 +338,7 @@ for v = 1:numel(variants)
         mean_dev(g) = mean(pd); sem_dev(g) = std(pd) / sqrt(n_animals);
         fprintf('[%s] %s: valued=%.1f  devalued=%.1f\n', variant_names{v}, group_labels{g}, mean_val(g), mean_dev(g));
     end
+    CMP.val(:,v) = mean_val; CMP.sval(:,v) = sem_val; CMP.dev(:,v) = mean_dev; CMP.sdev(:,v) = sem_dev;   % N25SUPP
 
     subplot(1, 2, v); hold on;
     bdata = [mean_dev, mean_val];
@@ -336,19 +356,20 @@ end
 
 sgtitle('Outcome devaluation: policy-regularization vs vanilla RL', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_yin_vanilla_compare.png');
+CMP.labels = group_labels; save('figures_supp/cmp_yin.mat', 'CMP');   % N25SUPP
+saveas(gcf, 'figures_supp/fig_yin_vanilla_compare.png'); print(gcf, 'figures_supp/fig_yin_vanilla_compare.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_yin_vanilla_compare.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_yin_vanilla_compare.pdf', '-dpdf', '-painters');
+print(gcf, 'figures_supp/fig_yin_vanilla_compare.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_yin_vanilla_compare.pdf\n');
 end
 
 
 % Robustness sweep test
 function run_yin_sweep()
-n_animals      = 10;
+n_animals      = 25;   % N25SUPP
 n_train_sess   = 40;
 n_train_trials = 300;
 n_test_trials  = 150;
@@ -381,7 +402,7 @@ gap_dms_alpha = zeros(size(dms_divs));
 for i = 1:numel(dms_divs)
     gap_dms_alpha(i) = yin_group_metric('DMS', struct('alpha_div', dms_divs(i)), ...
         n_animals, n_train_sess, n_train_trials, n_test_trials);
-    fprintf('[SWEEP DMS  alpha=0.005/%d] gap=%.1f\n', dms_divs(i), gap_dms_alpha(i));
+    fprintf('[SWEEP DMS  alpha=0.05/%d] gap=%.1f\n', dms_divs(i), gap_dms_alpha(i));
 end
 
 
@@ -398,7 +419,7 @@ figure('Position', [80 80 1150 360]);
 subplot(1,3,1); hold on;
 plot(dms_taus, gap_dms_tau, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8]);
 yline(gap_sham, '--k', 'Sham');
-xline(1.05, ':', 'chosen');
+xline(1.05, ':', 'chosen');   % TAU105
 xlabel('DMS \tau', 'FontSize', fontsize_label);
 ylabel('Devaluation gap: valued - devalued (%)', 'FontSize', fontsize_label);
 title('DMS \tau sweep', 'FontSize', fontsize_title); box off; ylim(yl);
@@ -407,8 +428,8 @@ set(gca, 'FontSize', fontsize_tick);
 subplot(1,3,2); hold on;
 plot(dms_divs, gap_dms_alpha, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8]);
 yline(gap_sham, '--k', 'Sham');
-xline(5, ':', 'chosen');
-xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.005 / div)', 'FontSize', fontsize_label);
+xline(2, ':', 'chosen');   % NEWPARAMS
+xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.05 / div)', 'FontSize', fontsize_label);
 ylabel('Devaluation gap (%)', 'FontSize', fontsize_label);
 title('DMS \alpha_Q sweep', 'FontSize', fontsize_title); box off; ylim(yl);
 set(gca, 'FontSize', fontsize_tick);
@@ -424,18 +445,19 @@ set(gca, 'FontSize', fontsize_tick);
 
 sgtitle('Yin devaluation — robustness of the dissociation to lesion magnitudes', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_yin_sweep.png');
+saveas(gcf, 'figures_supp/fig_yin_sweep.png'); print(gcf, 'figures_supp/fig_yin_sweep.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_yin_sweep.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_yin_sweep.pdf', '-dpdf', '-painters');
+print(gcf, 'figures_supp/fig_yin_sweep.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_yin_sweep.pdf\n');
 end
 
 
 % Run one lesion group at given magnitude overrides; return mean devaluation gap.
 function [gap, mval, mdev] = yin_group_metric(lesion, ov, n_animals, n_train_sess, n_train_trials, n_test_trials)
+rng(2205);   % N25SUPP: same random draws at every sweep point / variant
 pv = zeros(1, n_animals);
 pd = zeros(1, n_animals);
 for a = 1:n_animals
@@ -477,12 +499,12 @@ draw_hm_blue(axP, pi0, {'press','no-press'}, {'press','no-press'}, ...
 colormap(f, cmap);
 
 here = fileparts(mfilename('fullpath'));
-outdir = fullfile(here,'..','paper_FIGS','Paradigms');
+outdir = fullfile(pwd,'paper_FIGS','Paradigms');   % saved under the folder MATLAB is run from
 if ~exist(outdir,'dir'); mkdir(outdir); end
 set(f,'Units','inches'); pos = get(f,'Position');
 set(f,'PaperUnits','inches','PaperSize',[pos(3) pos(4)],'PaperPosition',[0 0 pos(3) pos(4)]);
 print(f, fullfile(outdir,'yin_qpi0'), '-dpdf', '-painters');
-print(f, fullfile(outdir,'yin_qpi0'), '-dpng', '-r200');
+print(f, fullfile(outdir,'yin_qpi0'), '-dpng', '-r200'); print(f, fullfile(outdir,'yin_qpi0'), '-dsvg', '-painters');   % SVG export
 fprintf('Saved: figs_cheshta/paradigms/yin_qpi0.pdf (+ .png)\n');
 end
 
@@ -498,4 +520,14 @@ for r = 1:size(M,1)
             'Color', tc, 'FontSize', 10);
     end
 end
+end
+
+% true while running in 'main_vanilla' mode: default policy removed in every run
+function tf = no_pi0()
+tf = isappdata(0, 'NO_PI0') && getappdata(0, 'NO_PI0');
+end
+
+function restore_after_vanilla(here)
+if isappdata(0, 'NO_PI0'); rmappdata(0, 'NO_PI0'); end
+cd(here);
 end

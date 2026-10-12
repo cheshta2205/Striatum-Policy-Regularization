@@ -14,14 +14,14 @@
 %   S = {s_1} (single state, both levers always available).
 %   A = {1=left, 2=right, 3=no-press}.
 
-function sim_castane_final(mode)
+function sim_castane_reversal(mode)
 
-addpath(genpath('helper_functions'));
+addpath(genpath(fullfile(fileparts(mfilename('fullpath')), 'helper_functions')));
 if nargin < 1; mode = 'main'; end
 rng(2205);
 
 % Robustness sweep over the chosen lesion magnitudes (tau, alpha_Q).
-% Run with: sim_castane_final('sweep')
+% Run with: sim_castane_reversal('sweep')
 if strcmp(mode, 'sweep')
     run_castane_sweep();
     return;
@@ -34,7 +34,7 @@ if strcmp(mode, 'vanilla')
 end
 
 % specify the Parameters
-n_animals         = 10;
+n_animals         = 25;   % N25 (was 10)
 n_train_sess      = 50;    
 n_trials_per_sess = 70;
 block_size        = 10;
@@ -93,7 +93,7 @@ for animal = 1:n_animals
             persev_rate);
 
         % Slow pi0 after initial training -- once formed, consolidated behav update slowly
-        agent.lrate_pi0 = agent.lrate_pi0/10;
+        agent.lrate_pi0 = agent.lrate_pi0/2;   % FINAL (paper /10)
 
         % Phase 3: Three serial reversals
         rev_correct = correct_lever;
@@ -138,7 +138,8 @@ for g = 1:n_groups
 end
 
 % Q and pi0 heatmaps (Sham, end of initial training) 
-save_qpi0_castane(Q0, pi0_0);
+save(fullfile(pwd,'res_castane.mat'),'all_persev','all_learn','group_labels');   % SUMMARY: per-animal results
+save_qpi0_castane(Q0, pi0_0);   % N25: heatmaps re-enabled (saved inside this folder)
 
 % Stats: DMS vs Sham, DLS vs Sham 
 sham_persev = squeeze(mean(all_persev(1,:,:), 2));
@@ -209,7 +210,7 @@ for row = 1:2
 end
 
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig5_castane_final.png');
+saveas(gcf, 'figures_devaluation/fig5_castane_final.png'); print(gcf, 'figures_devaluation/fig5_castane_final.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig5_castane_final.png\n');
 
 figure('Position', [80 80 450 900]);
@@ -289,7 +290,7 @@ ylabel('Number of errors', 'FontSize', 11);
 title('(C) Collapsed across reversals', 'FontSize', 12, 'FontWeight', 'bold');
 ylim([0 max([persev_mn; learn_mn] + [persev_se; learn_se]) * 1.4]); hold off;
 
-saveas(gcf, 'figures_devaluation/fig6_castane_final.png');
+saveas(gcf, 'figures_devaluation/fig6_castane_final.png'); print(gcf, 'figures_devaluation/fig6_castane_final.svg', '-dsvg', '-painters');   % SVG export
 fprintf('Saved: figures_devaluation/fig6_castane_final.png\n');
 
 
@@ -324,7 +325,7 @@ for p = 1:4
     ylim([0 max(ym(:) + ye(:)) * 1.2]); hold off;
 end
 
-saveas(gcf, 'figures_devaluation/fig_line_castane_final.png');
+saveas(gcf, 'figures_devaluation/fig_line_castane_final.png'); print(gcf, 'figures_devaluation/fig_line_castane_final.svg', '-dsvg', '-painters');   % SVG export
 fprintf('Saved: figures_devaluation/fig_line_castane_final.png\n');
 
 end
@@ -396,15 +397,24 @@ for sess = 1:max_sess
     end
 
     trials_to_crit = trials_to_crit + sess_trials;
-    errors_to_crit = errors_to_crit + sess_errors;
+    errors_to_crit = errors_to_crit + sess_old_lever;   % CASTANE CRITERION: wrong-lever presses only (was sess_errors)
 
    
+    % CASTANE CRITERION (Castañé et al. 2010, Methods 2.6):
+    % errors = presses on the wrong (previously correct) lever; no-press is an
+    % omission, not an error. Each session is classified by a two-tailed
+    % binomial test vs chance: above chance -> perseverative errors;
+    % below chance -> accurate (errors not counted as learning); chance -> learning.
     if sess_trials > 0
-        ol_rate  = sess_old_lever / sess_trials;
-        if ol_rate >= persev_rate
-            persev_errors = persev_errors + sess_old_lever;
+        kerr = sess_old_lever; N = sess_trials;
+        p_hi = 1 - binocdf(kerr - 1, N, 0.5);   % P(X >= k)
+        p_lo = binocdf(kerr, N, 0.5);           % P(X <= k)
+        if 2 * p_hi < 0.05
+            persev_errors = persev_errors + kerr;
+        elseif 2 * p_lo < 0.05
+            % accurate session
         else
-            learn_errors = learn_errors + sess_errors;   % non-perseverative = learning
+            learn_errors = learn_errors + kerr;
         end
     end
 
@@ -492,17 +502,17 @@ function agent = make_agent(lesion, ov)
 if nargin < 2; ov = struct(); end
 agent.lesion    = lesion;
 agent.gamma     = 0.9;
-agent.beta0     = 0.5;
+agent.beta0     = 1;   % FIXED_BETA (was 0.5)
 agent.beta_max  = 10;
-agent.lrate_Q   = 0.005;
+agent.lrate_Q   = 0.05;    % NEWPARAMS (was 0.005)
 agent.lrate_pi0 = 0.005;
-agent.k         = 0.001;
+agent.k         = 0;   % FIXED_BETA (was 0.003)
 lambda_sd = 0.05;
 agent.lambda = 1.0 + lambda_sd * randn();
 
 if strcmp(lesion, 'DMS')
-    agent.lrate_Q = 0.001;
-    agent.lambda  = 1.05 + lambda_sd * randn();
+    agent.lrate_Q = 0.025;   % NEWPARAMS DMS (was 0.001)
+    agent.lambda  = 1.05 + lambda_sd * randn();   % TAU105: DMS tau kept at paper value 1.05
 elseif strcmp(lesion, 'DLS')
     agent.lambda  = max(0.0 + 0.05 * randn(), 0);
 end
@@ -512,7 +522,7 @@ if isfield(ov, 'tau_mean')
     agent.lambda = max(ov.tau_mean + lambda_sd * randn(), 0);
 end
 if isfield(ov, 'alpha_div')
-    agent.lrate_Q = 0.005 / ov.alpha_div;
+    agent.lrate_Q = 0.05 / ov.alpha_div;   % NEWPARAMS base (was 0.005)
 end
 % vanilla RL: (no pi0 in policy)
 if isfield(ov, 'vanilla') && ov.vanilla
@@ -566,12 +576,12 @@ for v = 1:2
 end
 sgtitle('Serial reversal: policy-regularization vs vanilla RL', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_castane_vanilla_compare.png');
+saveas(gcf, 'figures_devaluation/fig_castane_vanilla_compare.png'); print(gcf, 'figures_devaluation/fig_castane_vanilla_compare.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_castane_vanilla_compare.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_castane_vanilla_compare.pdf', '-dpdf', '-painters');
+print(gcf, 'paper_FIGS/Robustness&VanillaRL/fig_castane_vanilla_compare.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_castane_vanilla_compare.pdf\n');
 end
 
@@ -603,7 +613,7 @@ persev_dms_alpha = zeros(size(dms_divs));
 sem_dms_alpha    = zeros(size(dms_divs));
 for i = 1:numel(dms_divs)
     [persev_dms_alpha(i), sem_dms_alpha(i)] = castane_group_persev('DMS', struct('alpha_div', dms_divs(i)), P);
-    fprintf('[SWEEP DMS  alpha=0.005/%d] persev=%.1f +/- %.1f\n', dms_divs(i), persev_dms_alpha(i), sem_dms_alpha(i));
+    fprintf('[SWEEP DMS  alpha=0.05/%d] persev=%.1f +/- %.1f\n', dms_divs(i), persev_dms_alpha(i), sem_dms_alpha(i));
 end
 
 % (2) DMS tau sweep  (chosen = 1.05) 
@@ -637,7 +647,7 @@ figure('Position', [80 80 1150 360]);
 subplot(1,3,1); hold on;
 errorbar(dms_taus, persev_dms_tau, sem_dms_tau, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8], 'CapSize', 6);
 yline(persev_sham, '--k', 'Sham');
-xline(1.05, ':', 'chosen');
+xline(1.05, ':', 'chosen');   % TAU105
 xlabel('DMS \tau', 'FontSize', fontsize_label);
 ylabel('Perseverative errors (per reversal)', 'FontSize', fontsize_label);
 title('DMS \tau sweep', 'FontSize', fontsize_title); box off; ylim(yl);
@@ -646,8 +656,8 @@ set(gca, 'FontSize', fontsize_tick);
 subplot(1,3,2); hold on;
 errorbar(dms_divs, persev_dms_alpha, sem_dms_alpha, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8], 'CapSize', 6);
 yline(persev_sham, '--k', 'Sham');
-xline(5, ':', 'chosen');
-xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.005 / div)', 'FontSize', fontsize_label);
+xline(2, ':', 'chosen');   % NEWPARAMS
+xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.05 / div)', 'FontSize', fontsize_label);
 ylabel('Perseverative errors (per reversal)', 'FontSize', fontsize_label);
 title('DMS \alpha_Q sweep', 'FontSize', fontsize_title); box off; ylim(yl);
 set(gca, 'FontSize', fontsize_tick);
@@ -663,12 +673,12 @@ set(gca, 'FontSize', fontsize_tick);
 
 sgtitle('Castane reversal — robustness of the dissociation to lesion magnitudes', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_castane_sweep.png');
+saveas(gcf, 'figures_devaluation/fig_castane_sweep.png'); print(gcf, 'figures_devaluation/fig_castane_sweep.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_castane_sweep.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_castane_sweep.pdf', '-dpdf', '-painters');
+print(gcf, 'paper_FIGS/Robustness&VanillaRL/fig_castane_sweep.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_castane_sweep.pdf\n');
 end
 
@@ -703,7 +713,7 @@ for animal = 1:P.n_animals
 
     % Slow pi0 once behaviour is consolidated - consolidated behav slow to
     % change 
-    agent.lrate_pi0 = agent.lrate_pi0 / 10;
+    agent.lrate_pi0 = agent.lrate_pi0 / 2;   % FINAL (paper /10)
 
     % Phase 3: three serial reversals
     rev_correct = correct_lever;
@@ -744,12 +754,12 @@ axP = axes('Position',[0.57 0.20 0.36 0.58]);
 draw_hm_blue(axP, pi0, Prows, Pcols, Plab, cmap);
 colormap(f, cmap);
 here = fileparts(mfilename('fullpath'));
-outdir = fullfile(here,'..','paper_FIGS','Paradigms');
+outdir = fullfile(pwd,'paper_FIGS','Paradigms');   % saved under the folder MATLAB is run from
 if ~exist(outdir,'dir'); mkdir(outdir); end
 set(f,'Units','inches'); pos = get(f,'Position');
 set(f,'PaperUnits','inches','PaperSize',[pos(3) pos(4)],'PaperPosition',[0 0 pos(3) pos(4)]);
 print(f, fullfile(outdir,fname), '-dpdf', '-painters');
-print(f, fullfile(outdir,fname), '-dpng', '-r200');
+print(f, fullfile(outdir,fname), '-dpng', '-r200'); print(f, fullfile(outdir,fname), '-dsvg', '-painters');   % SVG export
 fprintf('Saved: paper_FIGS/Paradigms/%s.pdf (+ .png)\n', fname);
 end
 

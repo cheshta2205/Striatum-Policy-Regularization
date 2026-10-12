@@ -25,7 +25,7 @@
 
 function sim_turner_sequencing(mode)
 
-addpath(genpath('helper_functions'));
+addpath(genpath(fullfile(fileparts(mfilename('fullpath')), 'helper_functions')));
 if nargin < 1; mode = 'main'; end
 rng(2205);
 
@@ -43,7 +43,7 @@ if strcmp(mode, 'vanilla')
 end
 
 % Parameters
-n_animals       = 10;
+n_animals       = 25;   % N25 (was 10)
 n_steps         = 5;
 n_actions       = 5;
 correct_seq     = 1:5;          
@@ -189,7 +189,8 @@ for g = 1:n_groups
 end
 
 % Q and pi0 heatmaps (Sham, end of Phase-1 cued training) -> paper_FIGS/Paradigms
-save_qpi0_turner(Q_sham_p1, pi0_sham_p1);
+save(fullfile(pwd,'res_turner.mat'),'correct_blocks','group_labels');   % SUMMARY: per-animal results
+save_qpi0_turner(Q_sham_p1, pi0_sham_p1);   % N25: heatmaps re-enabled (saved inside this folder)
 
 % Stats for Fig 2 (Phase-3 acquisition): correct sequences / block,
 % lesion vs Sham, two-sample two-sided t-tests (df = 18).
@@ -230,7 +231,7 @@ set(gca, 'XTick', 1:n_groups, 'XTickLabel', group_labels, 'FontSize', 11);
 ylabel('Attempts per trial (last Phase 1 session)', 'FontSize', 11);
 title('Phase 1 efficiency (lower = better)', 'FontSize', 12);
 ylim([0 max(mb+sb)*1.3]);
-saveas(gcf, 'figures_devaluation/fig_turner_v3_phase1.png');
+saveas(gcf, 'figures_devaluation/fig_turner_v3_phase1.png'); print(gcf, 'figures_devaluation/fig_turner_v3_phase1.svg', '-dsvg', '-painters');   % SVG export
 
 % Fig 2E of paper -- correct sequences per block 
 figure('Position', [80 80 900 400]);
@@ -258,7 +259,7 @@ xlabel('Block (3 sessions)'); ylabel('Incorrect (aborted) sequences / block');
 title('Fig 2F analog -- Aborts under punishment', 'FontSize', 11);
 grid off; box off;
 sgtitle('Turner Fig 2E/F -- Stage 5 punished acquisition', 'FontSize', 12);
-saveas(gcf, 'figures_devaluation/fig_turner_v3_fig2e.png');
+saveas(gcf, 'figures_devaluation/fig_turner_v3_fig2e.png'); print(gcf, 'figures_devaluation/fig_turner_v3_fig2e.svg', '-dsvg', '-painters');   % SVG export
 
 % First vs Last block bar plot (match pub. fig style/color)
 plot_order   = [1, 3, 2];
@@ -318,7 +319,7 @@ legend(plot_labels, 'Location', 'northwest'); legend boxoff;
 ylim([0 y_max * 1.45]);
 title('Phase 3: First vs Last block', 'FontSize', 12);
 box off;
-saveas(gcf, 'figures_devaluation/fig_turner_v3_firstlast.png');
+saveas(gcf, 'figures_devaluation/fig_turner_v3_firstlast.png'); print(gcf, 'figures_devaluation/fig_turner_v3_firstlast.svg', '-dsvg', '-painters');   % SVG export
 
 end
 
@@ -494,19 +495,19 @@ function agent = make_agent(lesion, ov)
 if nargin < 2; ov = struct(); end
 agent.lesion    = lesion;
 agent.gamma     = 0.9;
-agent.beta0     = 0.5;
+agent.beta0     = 10;   % FIXED_BETA (was 0.5)
 agent.beta_max  = 10;
-agent.lrate_Q   = 0.005;
+agent.lrate_Q   = 0.05;    % NEWPARAMS (was 0.005)
 agent.lrate_pi0 = 0.005;
-agent.k         = 0.001;     % beta grows in cued (Phase 1)
-agent.k_uncued  = -0.01;     % beta decays in uncued (Phase 2 + 3)
+agent.k         = 0;   % FIXED_BETA (was 0.003)
+agent.k_uncued  = 0;   % FIXED_BETA (was -0.01)
 %
 lambda_sd = 0.05;
 agent.lambda = 1.0 + lambda_sd * randn();
 
 if strcmp(lesion, 'DMS')
-    agent.lrate_Q = 0.001;
-    agent.lambda  = 1.05 + lambda_sd * randn();
+    agent.lrate_Q = 0.025;   % NEWPARAMS DMS (was 0.001)
+    agent.lambda  = 1.05 + lambda_sd * randn();   % TAU105: DMS tau kept at paper value 1.05
 elseif strcmp(lesion, 'DLS')
     agent.lambda  = 0 + 0.05 * randn();
     agent.lambda  = max(agent.lambda, 0);
@@ -517,7 +518,7 @@ if isfield(ov, 'tau_mean')
     agent.lambda = max(ov.tau_mean + lambda_sd * randn(), 0);
 end
 if isfield(ov, 'alpha_div')
-    agent.lrate_Q = 0.005 / ov.alpha_div;
+    agent.lrate_Q = 0.05 / ov.alpha_div;   % NEWPARAMS base (was 0.005)
 end
 % vanilla RL: 
 if isfield(ov, 'vanilla') && ov.vanilla
@@ -581,12 +582,12 @@ for v = 1:2
 end
 sgtitle('Heterogeneous sequencing: policy-regularization vs vanilla RL', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_turner_vanilla_compare.png');
+saveas(gcf, 'figures_devaluation/fig_turner_vanilla_compare.png'); print(gcf, 'figures_devaluation/fig_turner_vanilla_compare.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_turner_vanilla_compare.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_turner_vanilla_compare.pdf', '-dpdf', '-painters');
+print(gcf, 'paper_FIGS/Robustness&VanillaRL/fig_turner_vanilla_compare.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_turner_vanilla_compare.pdf\n');
 end
 
@@ -627,7 +628,7 @@ dms_divs = [1 2 3 5 10];
 seq_dms_alpha = zeros(size(dms_divs)); sem_dms_alpha = zeros(size(dms_divs));
 for i = 1:numel(dms_divs)
     [seq_dms_alpha(i), sem_dms_alpha(i)] = turner_group_lastblock('DMS', struct('alpha_div', dms_divs(i)), P);
-    fprintf('[SWEEP DMS  alpha=0.005/%d] correct=%.1f +/- %.1f\n', dms_divs(i), seq_dms_alpha(i), sem_dms_alpha(i));
+    fprintf('[SWEEP DMS  alpha=0.05/%d] correct=%.1f +/- %.1f\n', dms_divs(i), seq_dms_alpha(i), sem_dms_alpha(i));
 end
 
 % (3) DLS tau sweep  (chosen = 0)
@@ -650,7 +651,7 @@ figure('Position', [80 80 1150 360]);
 subplot(1,3,1); hold on;
 errorbar(dms_taus, seq_dms_tau, sem_dms_tau, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8], 'CapSize', 6);
 yline(seq_sham, '--k', 'Sham');
-xline(1.05, ':', 'chosen');
+xline(1.05, ':', 'chosen');   % TAU105
 xlabel('DMS \tau', 'FontSize', fontsize_label);
 ylabel('Correct sequences (last block)', 'FontSize', fontsize_label);
 title('DMS \tau sweep', 'FontSize', fontsize_title); box off; ylim(yl);
@@ -659,8 +660,8 @@ set(gca, 'FontSize', fontsize_tick);
 subplot(1,3,2); hold on;
 errorbar(dms_divs, seq_dms_alpha, sem_dms_alpha, '-o', 'LineWidth', 1.8, 'Color', [0 0 0.8], 'MarkerFaceColor', [0 0 0.8], 'CapSize', 6);
 yline(seq_sham, '--k', 'Sham');
-xline(5, ':', 'chosen');
-xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.005 / div)', 'FontSize', fontsize_label);
+xline(2, ':', 'chosen');   % NEWPARAMS
+xlabel('DMS \alpha_Q divisor  (\alpha_Q = 0.05 / div)', 'FontSize', fontsize_label);
 ylabel('Correct sequences (last block)', 'FontSize', fontsize_label);
 title('DMS \alpha_Q sweep', 'FontSize', fontsize_title); box off; ylim(yl);
 set(gca, 'FontSize', fontsize_tick);
@@ -676,12 +677,12 @@ set(gca, 'FontSize', fontsize_tick);
 
 sgtitle('Turner sequencing — robustness of the dissociation to lesion magnitudes', 'FontSize', fontsize_sgt);
 if ~exist('figures_devaluation', 'dir'); mkdir('figures_devaluation'); end
-saveas(gcf, 'figures_devaluation/fig_turner_sweep.png');
+saveas(gcf, 'figures_devaluation/fig_turner_sweep.png'); print(gcf, 'figures_devaluation/fig_turner_sweep.svg', '-dsvg', '-painters');   % SVG export
 fprintf('\nSaved: figures_devaluation/fig_turner_sweep.png\n');
-if ~exist('../paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('../paper_FIGS/Robustness&VanillaRL'); end
+if ~exist('paper_FIGS/Robustness&VanillaRL', 'dir'); mkdir('paper_FIGS/Robustness&VanillaRL'); end
 set(gcf,'Units','inches'); fpos_=get(gcf,'Position');
 set(gcf,'PaperUnits','inches','PaperPosition',[0 0 fpos_(3) fpos_(4)],'PaperSize',[fpos_(3) fpos_(4)]);
-print(gcf, '../paper_FIGS/Robustness&VanillaRL/fig_turner_sweep.pdf', '-dpdf', '-painters');
+print(gcf, 'paper_FIGS/Robustness&VanillaRL/fig_turner_sweep.pdf', '-dpdf', '-painters');
 fprintf('Saved: ../paper_FIGS/Robustness&VanillaRL/fig_turner_sweep.pdf\n');
 end
 
@@ -764,12 +765,12 @@ axP = axes('Position',[0.57 0.16 0.37 0.66]);
 draw_hm_blue(axP, pi0, Prows, Pcols, Plab, cmap);
 colormap(f, cmap);
 here = fileparts(mfilename('fullpath'));
-outdir = fullfile(here,'..','paper_FIGS','Paradigms');
+outdir = fullfile(pwd,'paper_FIGS','Paradigms');   % saved under the folder MATLAB is run from
 if ~exist(outdir,'dir'); mkdir(outdir); end
 set(f,'Units','inches'); pos = get(f,'Position');
 set(f,'PaperUnits','inches','PaperSize',[pos(3) pos(4)],'PaperPosition',[0 0 pos(3) pos(4)]);
 print(f, fullfile(outdir,fname), '-dpdf', '-painters');
-print(f, fullfile(outdir,fname), '-dpng', '-r200');
+print(f, fullfile(outdir,fname), '-dpng', '-r200'); print(f, fullfile(outdir,fname), '-dsvg', '-painters');   % SVG export
 fprintf('Saved: paper_FIGS/Paradigms/%s.pdf (+ .png)\n', fname);
 end
 
